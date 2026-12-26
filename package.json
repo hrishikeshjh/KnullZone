@@ -1,0 +1,9 @@
+{
+  "name": "serp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SERP-X cave rescue simulation dashboard and Knull Zone algorithms",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

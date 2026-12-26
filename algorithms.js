@@ -610,10 +610,22 @@ class WedgePredictionModel {
 
 
 // ============================================================
-// EXPORTS (global scope for browser)
+// EXPORTS (browser globals + CommonJS for Node tests/tooling)
 // ============================================================
-window.YOLOv8Nano = YOLOv8Nano;
-window.RandomForestClassifier = RandomForestClassifier;
-window.RandomForestRegressor = RandomForestRegressor;
-window.AStarPathfinder = AStarPathfinder;
-window.WedgePredictionModel = WedgePredictionModel;
+const ALGORITHM_EXPORTS = {
+    YOLOv8Nano,
+    DecisionTree,
+    RandomForestClassifier,
+    RFRegressorTree,
+    RandomForestRegressor,
+    AStarPathfinder,
+    WedgePredictionModel
+};
+
+if (typeof window !== 'undefined') {
+    Object.assign(window, ALGORITHM_EXPORTS);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = ALGORITHM_EXPORTS;
+}
