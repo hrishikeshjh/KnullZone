@@ -270,3 +270,41 @@ test('RandomForestRegressor bounds always contain the clamped prediction', () =>
         assert.ok(result.lowerBound >= 0 && result.upperBound <= 100);
     }
 });
+
+test('AStarPathfinder handles empty cave data and validates grid dimensions', () => {
+    const astar = new AStarPathfinder();
+    const grid = astar.buildGrid([], 3, 4);
+    assert.equal(grid.length, 3);
+    assert.ok(grid.every(row => row.length === 4));
+    assert.ok(grid.flat().every(cell => !cell.walkable && cell.cost === Infinity));
+    assert.deepEqual(astar.findPath(0, 0, 2, 3), []);
+
+    assert.throws(() => astar.buildGrid([], 0, 4), RangeError);
+    assert.throws(() => astar.buildGrid([], 3, -1), RangeError);
+    assert.throws(() => astar.buildGrid([], 2.5, 4), RangeError);
+});
+
+test('AStarPathfinder does not squeeze diagonally between two walls', () => {
+    const astar = new AStarPathfinder();
+    const makeCell = (r, c, walkable) => ({
+        r, c, walkable, cost: walkable ? 1 : Infinity, hazard: 0,
+        g: Infinity, h: 0, f: Infinity, parent: null, inOpen: false, inClosed: false
+    });
+    astar.rows = 3;
+    astar.cols = 3;
+    const walls = new Set(['0,1', '1,0']);
+    astar.grid = [0, 1, 2].map(r =>
+        [0, 1, 2].map(c => makeCell(r, c, !walls.has(`${r},${c}`)))
+    );
+
+    // Only diagonal (0,0) -> (1,1) exists, but both orthogonal side cells are walls.
+    assert.deepEqual(astar.findPath(0, 0, 1, 1), []);
+
+    // With one orthogonal side open, the diagonal is allowed.
+    astar.grid[1][0].walkable = true;
+    astar.grid[1][0].cost = 1;
+    const path = astar.findPath(0, 0, 1, 1);
+    assert.equal(path.length, 2);
+    assert.deepEqual(path[0], { r: 0, c: 0 });
+    assert.deepEqual(path[1], { r: 1, c: 1 });
+});

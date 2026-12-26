@@ -419,40 +419,52 @@ class AStarPathfinder {
 
     // Generate navigable grid from cave data
     buildGrid(caveData, gridRows = 40, gridCols = 60) {
+        if (!Number.isInteger(gridRows) || gridRows < 1 ||
+            !Number.isInteger(gridCols) || gridCols < 1) {
+            throw new RangeError('gridRows and gridCols must be positive integers');
+        }
         this.rows = gridRows;
         this.cols = gridCols;
         this.grid = [];
 
+        const hasCave = Array.isArray(caveData) && caveData.length > 0;
+
         for (let r = 0; r < gridRows; r++) {
             this.grid[r] = [];
             for (let c = 0; c < gridCols; c++) {
-                const segIdx = Math.floor((c / gridCols) * caveData.length);
-                const seg = caveData[Math.min(segIdx, caveData.length - 1)];
+                let isInside = false;
+                let cost = Infinity; // Wall by default, including when cave data is missing
+                let hazard = 0;
 
-                // Map row to vertical position in cave
-                const normalizedY = (r / gridRows - 0.5) * 200; // -100 to +100
+                if (hasCave) {
+                    const segIdx = Math.floor((c / gridCols) * caveData.length);
+                    const seg = caveData[Math.min(segIdx, caveData.length - 1)];
 
-                // Check if this cell is inside the passage
-                const isInside = normalizedY > seg.top && normalizedY < seg.bottom;
-                const distToWall = isInside
-                    ? Math.min(normalizedY - seg.top, seg.bottom - normalizedY)
-                    : 0;
+                    // Map row to vertical position in cave
+                    const normalizedY = (r / gridRows - 0.5) * 200; // -100 to +100
 
-                // Cost: closer to walls = higher cost (more dangerous)
-                let cost = 1;
-                if (!isInside) {
-                    cost = Infinity; // Wall
-                } else {
-                    // Higher cost near walls and in hazardous zones
-                    cost = 1 + (1 / (distToWall + 0.5)) * 3;
-                    if (seg.hazard > 0.5) cost += seg.hazard * 10;
-                    if (seg.hazard > 0.8) cost += 20;
+                    // Check if this cell is inside the passage
+                    isInside = normalizedY > seg.top && normalizedY < seg.bottom;
+                    const distToWall = isInside
+                        ? Math.min(normalizedY - seg.top, seg.bottom - normalizedY)
+                        : 0;
+                    hazard = seg.hazard || 0;
+
+                    // Cost: closer to walls = higher cost (more dangerous)
+                    if (isInside) {
+                        // Higher cost near walls and in hazardous zones
+                        cost = 1 + (1 / (distToWall + 0.5)) * 3;
+                        if (seg.hazard > 0.5) cost += seg.hazard * 10;
+                        if (seg.hazard > 0.8) cost += 20;
+                    } else {
+                        cost = Infinity; // Wall
+                    }
                 }
 
                 this.grid[r][c] = {
                     r, c, cost,
                     walkable: isInside,
-                    hazard: seg.hazard,
+                    hazard,
                     g: Infinity, h: 0, f: Infinity,
                     parent: null,
                     inOpen: false, inClosed: false
@@ -528,6 +540,16 @@ class AStarPathfinder {
             const neighbors = this.getNeighbors(current);
             for (const neighbor of neighbors) {
                 if (neighbor.inClosed || !neighbor.walkable) continue;
+
+                // Do not cut diagonally through a gap where both orthogonal
+                // cells are walls (the robot cannot fit through a zero-width corner).
+                const dr = neighbor.r - current.r;
+                const dc = neighbor.c - current.c;
+                if (dr !== 0 && dc !== 0) {
+                    const sideA = this.grid[current.r + dr]?.[current.c];
+                    const sideB = this.grid[current.r]?.[current.c + dc];
+                    if (!sideA?.walkable && !sideB?.walkable) continue;
+                }
 
                 const tentativeG = current.g + neighbor.cost * this.heuristic(current, neighbor);
 
