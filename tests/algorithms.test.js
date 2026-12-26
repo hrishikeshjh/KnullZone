@@ -196,3 +196,77 @@ test('AStarPathfinder rejects invalid or blocked start/end points', () => {
     assert.deepEqual(astar.findPath(2, 2, 99, 99), []);
     assert.deepEqual(astar.findPath(0, 0, 2, 2), []); // row 0 is outside the passage
 });
+
+test('RandomForestClassifier preserves explicit zero values and clamps inputs', () => {
+    const originalPredict = DecisionTree.prototype.predict;
+    let captured = null;
+    DecisionTree.prototype.predict = function (features) {
+        captured = features;
+        return { safe: 1, caution: 0, danger: 0 };
+    };
+    try {
+        const forest = new RandomForestClassifier(3);
+
+        forest.predict({ width: 0, height: 0, slope: 0, airQuality: 0, rockStability: 0, waterLevel: 0 });
+        assert.equal(captured.rockStability, 0);
+        assert.equal(captured.waterLevel, 0);
+        assert.equal(captured.width, 0);
+
+        forest.predict({ width: -50, height: 9999, slope: -999, airQuality: 999, rockStability: 2, waterLevel: -1 });
+        assert.equal(captured.width, 0);
+        assert.equal(captured.height, 1);
+        assert.equal(captured.slope, 1);
+        assert.equal(captured.airQuality, 1);
+        assert.equal(captured.rockStability, 1);
+        assert.equal(captured.waterLevel, 0);
+
+        const fallback = forest.predict({});
+        assert.equal(captured.rockStability, 0.5);
+        assert.equal(captured.waterLevel, 0.1);
+        assert.ok(Object.values(fallback.probabilities).every(Number.isFinite));
+
+        const nanResult = forest.predict({ width: NaN, height: Infinity, rockStability: NaN, waterLevel: undefined });
+        assert.equal(captured.width, 0);
+        assert.equal(captured.height, 0);
+        assert.equal(captured.rockStability, 0.5);
+        assert.equal(captured.waterLevel, 0.1);
+        assert.ok(Object.values(nanResult.probabilities).every(Number.isFinite));
+    } finally {
+        DecisionTree.prototype.predict = originalPredict;
+    }
+});
+
+test('RandomForestClassifier and Regressor reject invalid tree counts', () => {
+    for (const bad of [0, -3, 1.5, NaN]) {
+        assert.throws(() => new RandomForestClassifier(bad), RangeError);
+        assert.throws(() => new RandomForestRegressor(bad), RangeError);
+    }
+});
+
+test('RandomForestRegressor bounds always contain the clamped prediction', () => {
+    const low = new RandomForestRegressor(2);
+    low.trees = [{ predict: () => 0 }, { predict: () => 0 }];
+    const lowResult = low.predict({ width: 60, height: 40, wedgeRisk: 50, slope: 20 });
+    assert.equal(lowResult.prediction, 2);
+    assert.ok(lowResult.lowerBound <= lowResult.prediction);
+    assert.ok(lowResult.upperBound >= lowResult.prediction);
+
+    const high = new RandomForestRegressor(2);
+    high.trees = [{ predict: () => 100 }, { predict: () => 100 }];
+    const highResult = high.predict({ width: 60, height: 40, wedgeRisk: 50, slope: 20 });
+    assert.equal(highResult.prediction, 95);
+    assert.ok(highResult.lowerBound <= highResult.prediction);
+    assert.ok(highResult.upperBound >= highResult.prediction);
+
+    const forest = new RandomForestRegressor(15);
+    for (const inputs of [
+        {},
+        { width: NaN, height: Infinity, wedgeRisk: undefined, slope: 'x' },
+        { width: 9999, height: -5, wedgeRisk: 500, slope: -180 }
+    ]) {
+        const result = forest.predict(inputs);
+        assert.ok(Number.isFinite(result.prediction));
+        assert.ok(result.lowerBound <= result.prediction && result.prediction <= result.upperBound);
+        assert.ok(result.lowerBound >= 0 && result.upperBound <= 100);
+    }
+});

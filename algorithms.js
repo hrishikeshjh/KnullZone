@@ -4,6 +4,14 @@
    ============================================= */
 
 // ============================================================
+// SHARED NUMERIC HELPERS
+// ============================================================
+
+const clamp01 = (value) => Math.min(1, Math.max(0, value));
+const finiteOr = (value, fallback) =>
+    (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+
+// ============================================================
 // 1. YOLOv8 NANO — Simulated Object Detection
 //    Real YOLOv8n architecture: CSPDarknet backbone, C2f modules,
 //    SPPF, PAN-FPN neck, decoupled head. We simulate the
@@ -206,7 +214,7 @@ class DecisionTree {
 
     traverse(node, features) {
         if (node.type === 'leaf') return node.probs;
-        const val = features[node.feature] || 0;
+        const val = features[node.feature] ?? 0;
         if (val <= node.threshold) return this.traverse(node.left, features);
         else return this.traverse(node.right, features);
     }
@@ -214,6 +222,9 @@ class DecisionTree {
 
 class RandomForestClassifier {
     constructor(nTrees = 50) {
+        if (!Number.isInteger(nTrees) || nTrees < 1) {
+            throw new RangeError('nTrees must be a positive integer');
+        }
         this.nTrees = nTrees;
         this.trees = [];
         this.treeVotes = [];
@@ -224,15 +235,17 @@ class RandomForestClassifier {
     }
 
     // Predict with full ensemble — returns class probabilities and per-tree votes
-    predict(features) {
-        // Normalize features to [0, 1]
+    predict(features = {}) {
+        // Normalize features to [0, 1] (invalid/missing values fall back to
+        // safe defaults; explicit zero values are preserved and outliers clamped).
+        const raw = features || {};
         const norm = {
-            width: Math.min(1, features.width / 120),
-            height: Math.min(1, features.height / 100),
-            slope: Math.min(1, Math.abs(features.slope) / 90),
-            airQuality: Math.min(1, features.airQuality / 21),
-            rockStability: features.rockStability || 0.5,
-            waterLevel: features.waterLevel || 0.1
+            width: clamp01(finiteOr(raw.width, 0) / 120),
+            height: clamp01(finiteOr(raw.height, 0) / 100),
+            slope: clamp01(Math.abs(finiteOr(raw.slope, 0)) / 90),
+            airQuality: clamp01(finiteOr(raw.airQuality, 0) / 21),
+            rockStability: clamp01(finiteOr(raw.rockStability, 0.5)),
+            waterLevel: clamp01(finiteOr(raw.waterLevel, 0.1))
         };
 
         // Apply domain knowledge as feature engineering
@@ -345,6 +358,9 @@ class RFRegressorTree {
 
 class RandomForestRegressor {
     constructor(nTrees = 100) {
+        if (!Number.isInteger(nTrees) || nTrees < 1) {
+            throw new RangeError('nTrees must be a positive integer');
+        }
         this.nTrees = nTrees;
         this.trees = [];
         for (let i = 0; i < nTrees; i++) {
@@ -352,13 +368,15 @@ class RandomForestRegressor {
         }
     }
 
-    predict(features) {
-        // Normalize inputs
+    predict(features = {}) {
+        // Normalize inputs; explicit zero values are preserved and invalid or
+        // out-of-range values are clamped instead of producing NaN.
+        const raw = features || {};
         const norm = {
-            width: Math.min(1, features.width / 120),
-            height: Math.min(1, features.height / 100),
-            wedgeRisk: Math.min(1, features.wedgeRisk / 100),
-            slope: Math.min(1, Math.abs(features.slope) / 90)
+            width: clamp01(finiteOr(raw.width, 0) / 120),
+            height: clamp01(finiteOr(raw.height, 0) / 100),
+            wedgeRisk: clamp01(finiteOr(raw.wedgeRisk, 0) / 100),
+            slope: clamp01(Math.abs(finiteOr(raw.slope, 0)) / 90)
         };
 
         // Get predictions from all trees
@@ -370,12 +388,14 @@ class RandomForestRegressor {
         // Standard deviation for confidence interval
         const variance = predictions.reduce((s, v) => s + (v - mean) ** 2, 0) / predictions.length;
         const std = Math.sqrt(variance);
+        const prediction = Math.max(2, Math.min(95, mean));
 
+        // Keep the reported interval consistent with the clamped prediction.
         return {
-            prediction: Math.max(2, Math.min(95, mean)),
+            prediction,
             std: std,
-            lowerBound: Math.max(0, mean - 1.96 * std),
-            upperBound: Math.min(100, mean + 1.96 * std),
+            lowerBound: Math.max(0, Math.min(prediction, mean - 1.96 * std)),
+            upperBound: Math.min(100, Math.max(prediction, mean + 1.96 * std)),
             treePredictions: predictions
         };
     }
